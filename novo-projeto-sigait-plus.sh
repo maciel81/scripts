@@ -14,6 +14,7 @@
 #   - Autenticação: Livewire Auth (Login, ChangePassword, ForcePasswordChange),
 #     EnsurePasswordChanged, model User, migrations de users/cache/jobs/
 #     permission, config de auth/permission/users, testes de Feature/Auth.
+#   - Testes unitários: tests/Unit/ExampleTest e o teste do PdsaitClient.
 #   - Consumo da API: app/Services/Pdsait (PdsaitClient + exceptions),
 #     config/services.php (PDSAIT_BASE_URL/TOKEN/TIMEOUT).
 #   - Layout: Bootstrap 5 + SCSS + identidade visual do DER-RJ, layout guest,
@@ -31,7 +32,7 @@
 #   ex.: ./novo-projeto-sigait-plus.sh /media/STORAGE/Code/multas/e-jari e-jari "e-JARI"
 #
 # VARIÁVEIS (opcionais)
-#   ORIGEM         projeto de origem   (padrão: /media/STORAGE/Code/multas/sigait-plus)
+#   ORIGEM         projeto de origem   (padrão: ../multas/sigait-plus a partir deste script)
 #   KEEP_PACKAGES  pacotes que NÃO devem ser removidos, separados por espaço
 #                  (ex.: KEEP_PACKAGES="laravel/horizon")
 #
@@ -40,7 +41,7 @@
 # ---------------------------------------------------------------------------
 set -euo pipefail
 
-ORIGEM="${ORIGEM:-/media/STORAGE/Code/multas/sigait-plus}"
+ORIGEM="${ORIGEM:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/multas/sigait-plus}"
 DESTINO="${1:-}"
 NOME="${2:-}"
 TITULO="${3:-}"
@@ -103,6 +104,8 @@ ITENS=(
     routes/console.php
     tests/TestCase.php
     tests/Feature/Auth
+    tests/Unit/ExampleTest.php
+    tests/Unit/Services/Pdsait/PdsaitClientTest.php
 )
 
 for item in "${ITENS[@]}"; do
@@ -113,12 +116,16 @@ for item in "${ITENS[@]}"; do
     fi
 done
 
+# .gitignore internos (storage, bootstrap/cache, database): sem eles o projeto novo
+# commita views compiladas, cache do bootstrap, logs e o banco SQLite.
+(cd "$ORIGEM" && find storage bootstrap/cache database -name .gitignore -print0 \
+    | rsync -aR --from0 --files-from=- . "$DESTINO/")
+
 # Componentes do sidebar não são usados aqui.
 rm -f "$DESTINO"/resources/views/components/sidebar*.blade.php
 # Imagens de assinatura/domínio do sigait-plus não pertencem ao projeto novo.
 rm -f "$DESTINO/public/images/assinatura_autoridade.png"
 mkdir -p "$DESTINO"/{storage/app/public,storage/framework/{cache,sessions,views},storage/logs,bootstrap/cache,database/seeders}
-touch "$DESTINO"/storage/{app,framework,logs}/.gitkeep 2>/dev/null || true
 
 cd "$DESTINO"
 
