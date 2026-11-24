@@ -512,6 +512,55 @@ else
     warn ".env não encontrado — configure APP_SERVICE=${SERVICE_NAME} manualmente depois."
 fi
 
+# ------------------------ Reinício automático (restart) ----------------------
+# Sem política de restart o Docker usa "no": quando a máquina reinicia (ou o
+# daemon do Docker é reiniciado), os containers ficam parados (Exited 137) e
+# é preciso subir na mão. Com "unless-stopped" eles voltam sozinhos, exceto
+# se foram parados de propósito (sail stop / docker compose stop).
+# Adiciona a política em todo serviço do compose que ainda não tiver uma —
+# idempotente, então reexecutar o script não duplica a linha.
+
+ensure_restart_policy() {
+    local file="$1" tmp
+    tmp="$(mktemp)"
+    awk '
+        { lines[NR] = $0 }
+        END {
+            in_services = 0; svc_ind = ""
+            for (i = 1; i <= NR; i++) {
+                l = lines[i]
+                if (l ~ /^[^ \t#]/) { in_services = (l ~ /^services:[ \t]*$/); print l; continue }
+                if (in_services && l ~ /^ +[A-Za-z0-9._-]+:[ \t]*$/) {
+                    ind = l; sub(/[^ ].*/, "", ind)
+                    if (svc_ind == "") svc_ind = ind
+                    if (ind == svc_ind) {
+                        has = 0
+                        for (j = i + 1; j <= NR; j++) {
+                            m = lines[j]
+                            if (m ~ /^[ \t]*$/) continue
+                            mi = m; sub(/[^ ].*/, "", mi)
+                            if (length(mi) <= length(svc_ind)) break
+                            if (m ~ ("^" svc_ind svc_ind "restart:")) has = 1
+                        }
+                        print l
+                        if (!has) print svc_ind svc_ind "restart: unless-stopped"
+                        continue
+                    }
+                }
+                print l
+            }
+        }' "$file" > "$tmp"
+    if cmp -s "$file" "$tmp"; then
+        rm -f "$tmp"
+        ok "Todos os serviços de ${file} já têm política de restart."
+    else
+        cat "$tmp" > "$file" && rm -f "$tmp"
+        ok "restart: unless-stopped adicionado aos serviços de ${file} (containers voltam sozinhos após reboot)."
+    fi
+}
+
+ensure_restart_policy "$COMPOSE_FILE"
+
 # --------------------- Diretório local de build (PHP) ------------------------
 # O "sail:install"/"sail:add" apontam o build context e os volumes de banco do
 # compose.yaml para dentro do vendor (./vendor/laravel/sail/runtimes/X e
