@@ -259,6 +259,38 @@ FROM php:${PHP_VERSION}-apache
 ARG WWWUSER=1000
 ARG WWWGROUP=1000
 
+# 'apt-get update' pode falhar com 403 Forbidden em deb.debian.org por dois
+# motivos independentes (já vimos os dois na prática):
+#  1) Algumas redes (proxy, provedor, roteador) interceptam/bloqueiam tráfego
+#     HTTP puro (porta 80) para deb.debian.org e devolvem 403 em vez de só
+#     deixar a conexão falhar — acontece até com releases atuais (ex: trixie).
+#     Trocar pra HTTPS contorna isso, já que não dá pra interceptar sem
+#     quebrar o TLS.
+#  2) Releases arquivadas ("EOL": bullseye e anteriores) saem dos espelhos
+#     "vivos" e passam a existir só em archive.debian.org.
+# O bloco cobre os dois formatos de sources usados pelas imagens oficiais:
+# sources.list clássico (bases mais antigas) e sources.list.d/*.sources no
+# formato deb822 (usado a partir de bookworm/trixie).
+RUN set -eux; \\
+    . /etc/os-release; \\
+    for f in /etc/apt/sources.list /etc/apt/sources.list.d/*.sources; do \\
+        [ -f "\$f" ] || continue; \\
+        sed -i 's|http://deb.debian.org|https://deb.debian.org|g; s|http://security.debian.org|https://security.debian.org|g' "\$f"; \\
+    done; \\
+    case "\$VERSION_CODENAME" in \\
+      bullseye|buster|stretch|jessie|wheezy) \\
+        for f in /etc/apt/sources.list /etc/apt/sources.list.d/*.sources; do \\
+            [ -f "\$f" ] || continue; \\
+            sed -i \\
+                -e 's|https://deb.debian.org/debian-security|https://archive.debian.org/debian-security|g' \\
+                -e 's|https://deb.debian.org/debian|https://archive.debian.org/debian|g' \\
+                -e "/\${VERSION_CODENAME}-updates/d" \\
+                "\$f"; \\
+        done; \\
+        echo 'Acquire::Check-Valid-Until "false";' > /etc/apt/apt.conf.d/99no-check-valid-until \\
+        ;; \\
+    esac
+
 # Extensões comuns em sistemas PHP legados
 RUN apt-get update && apt-get install -y --no-install-recommends \\
         libpng-dev \\
