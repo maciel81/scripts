@@ -930,12 +930,31 @@ EOF
         warn "o acesso via *.localhost não funcione depois."
     fi
 
+    # O "!reset []" remove todas as portas do app: quem atende é o Traefik. Em
+    # projeto com Vite, a porta dele precisa continuar publicada, senão o
+    # navegador não alcança o "sail npm run dev".
+    PORTS_BLOCK="    ports: !reset []"
+    if compgen -G "vite.config.*" >/dev/null; then
+        PORTS_BLOCK="    ports: !override
+      - '\${VITE_PORT:-5173}:\${VITE_PORT:-5173}'"
+
+        # Porta única por projeto, pelo mesmo motivo do FORWARD_DB_PORT: dois
+        # projetos no ar não podem publicar a 5173. Mantém a que já estiver no .env.
+        if [ -f .env ] && ! grep -q '^VITE_PORT=.' .env; then
+            VITE_PORT_VALUE="$(free_port $(( 15173 + $(echo "$PROJECT" | cksum | cut -d' ' -f1) % 900 )))"
+            sed -i '/^VITE_PORT=/d' .env
+            [ -z "$(tail -c1 .env)" ] || echo >> .env
+            echo "VITE_PORT=${VITE_PORT_VALUE}" >> .env
+            ok "VITE_PORT=${VITE_PORT_VALUE} configurado no .env (porta única do Vite deste projeto)."
+        fi
+    fi
+
     OVERRIDE_FILE="docker-compose.override.yml"
-    if [ -f "$OVERRIDE_FILE" ] && grep -q "traefik.enable=true" "$OVERRIDE_FILE" && grep -q "ports: !reset \[\]" "$OVERRIDE_FILE" && grep -q "loadbalancer.server.port=8080" "$OVERRIDE_FILE"; then
-        ok "docker-compose.override.yml já configurado para o Traefik (com !reset, porta 8080)."
+    if [ -f "$OVERRIDE_FILE" ] && grep -q "traefik.enable=true" "$OVERRIDE_FILE" && grep -qF "$(head -1 <<<"$PORTS_BLOCK")" "$OVERRIDE_FILE" && grep -q "loadbalancer.server.port=8080" "$OVERRIDE_FILE"; then
+        ok "docker-compose.override.yml já configurado para o Traefik (portas e porta interna 8080)."
     else
         if [ -f "$OVERRIDE_FILE" ]; then
-            warn "${OVERRIDE_FILE} existe mas está desatualizado (sem 'ports: !reset []' ou ainda na porta 80 do template antigo do Sail)."
+            warn "${OVERRIDE_FILE} existe mas está desatualizado (portas diferentes do esperado ou ainda na porta 80 do template antigo do Sail)."
             warn "Regenerando..."
         fi
         info "Criando ${OVERRIDE_FILE}..."
@@ -944,7 +963,7 @@ EOF
         cat > "$OVERRIDE_FILE" <<EOF
 services:
   ${SERVICE_NAME}:
-    ports: !reset []
+${PORTS_BLOCK}
     networks:
       - sail
       - traefik
